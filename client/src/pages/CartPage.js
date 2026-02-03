@@ -1,0 +1,247 @@
+import React, { useEffect, useState } from "react";
+import Layout from "./../components/layout/Layout";
+import { useCart } from "../context/cart";
+import { useAuth } from "../context/auth";
+import { useNavigate } from "react-router-dom";
+import DropIn from "braintree-web-drop-in-react";
+import axios from "axios";
+import toast from "react-hot-toast";
+import "../styles/CartStyle.css";
+import PaypalButton from "./PaypalButton";
+
+const CartPage = () => {
+  const navigate = useNavigate();
+  const [auth] = useAuth();
+  const [cart, setCart] = useCart();
+  const [clientToken, setClientToken] = useState("");
+  const [instance, setInstance] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  let total = 0;
+  cart.forEach((item) => {
+    total += item.price;
+  });
+
+  //Get total price
+  const totalPrice = () => {
+    try {
+      let total = 0;
+      cart?.map((item) => {
+        total = total + item.price;
+      });
+      return total.toLocaleString("en-US", {
+        style: "currency",
+        currency: "USD",
+      });
+    } catch (error) {
+      console.log(error);
+    }
+  };
+
+  //delete cart item
+  const removeCartItem = (pid) => {
+    try {
+      let myCart = [...cart];
+      let index = myCart.findIndex((item) => item._id === pid);
+      myCart.splice(index, 1);
+      setCart(myCart);
+      localStorage.setItem("cart", JSON.stringify(myCart));
+    } catch (error) {
+      console.log(error);
+    }
+  };
+
+//   get Pyment gatway token
+    const getToken = async () => {
+      try {
+        const { data } = await axios.get(`/api/v1/product/braintree/token`);
+        setClientToken(data?.clientToken);
+      } catch (error) {
+        console.log(error);
+      }
+    };
+
+  useEffect(() => {
+    getToken();
+  }, [auth?.token]);
+
+  //handle payment
+  //   const handlePayment = async () => {
+  //     try {
+  //       setLoading(true);
+  //       const { nonce } = await instance.requestPaymentMethod();
+  //       const { data } = await axios.post(`/api/v1/product/braintree/payment`, {
+  //         nonce,
+  //         cart,
+  //       });
+  //       setLoading(false);
+  //       localStorage.removeItem("cart");
+  //       setCart([]);
+  //       navigate("/dashboard/user/orders");
+  //       toast.success("Payment Success");
+  //     } catch (error) {
+  //       console.log(error);
+  //       setLoading(false);
+  //     }
+  //   };
+
+  const handlePaymentSuccess = async (details) => {
+    try {
+      setLoading(true);
+      const { data } = await axios.put("/api/v1/product/payment", {
+        paymentStatus: "paid",
+        paymentDetails: details,
+        cart,
+      });
+
+      setLoading(false);
+      localStorage.removeItem("cart");
+      setCart([]);
+      navigate("/dashboard/user/orders");
+      toast.success("Payment Success");
+    } catch (error) {
+      console.log(error);
+      setLoading(false);
+    }
+  };
+
+  return (
+    <Layout>
+      <div className=" cart-page">
+        <div className="row">
+          <div className="col-md-12">
+            <h1 className="text-center bg-light p-2 mb-1">
+              {!auth?.user
+                ? "Hello Guest"
+                : `Hello  ${auth?.token && auth?.user?.name}`}
+              <p className="text-center">
+                {cart?.length
+                  ? `You Have ${cart.length} items in your cart ${
+                      auth?.token ? "" : "please login to checkout !"
+                    }`
+                  : " Your Cart Is Empty"}
+              </p>
+            </h1>
+          </div>
+        </div>
+        <div className="container">
+          <div className="row ">
+            <div className="col-md-8 p-0 m-0">
+              {cart?.map((p, i) => (
+                <div className="row mb-2 p-3 card flex-row cartpage" key={i}>
+                  <div className="col-md-4 ">
+                    <img
+                      src={`/api/v1/product//product-photo/${p._id}`}
+                      className=" media card-img-top mt-3"
+                      alt={p.name}
+                      width="100%"
+                      height={"130px"}
+                    />
+                  </div>
+
+                  <div className="col-md-4 details mt-3">
+                    <p>{p.name}</p>
+                    <p>{p.description.substring(0, 30)}</p>
+                    <p>Price: {p.price}</p>
+                  </div>
+                  <div className="col-md-4 cart-remove-btn removebtn">
+                    <button
+                      className="btn btn-danger "
+                      onClick={() => removeCartItem(p._id)}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="col-md-4 cart-summary margin">
+              <h2>Cart Summary</h2>
+              <p>Total | CheckOut | Payment</p>
+              <hr />
+              <h4>Total:{totalPrice()} </h4>
+              {auth?.user?.address ? (
+                <>
+                  <div className="mb-3">
+                    <h4>Current Address</h4>
+                    <h5> {auth?.user?.address}</h5>
+                    <button
+                      className="btn btn-outline-warning"
+                      onClick={() => navigate("/dashboard/user/profile")}
+                    >
+                      Update Address
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <div className="mb-3">
+                  {auth?.token ? (
+                    <button
+                      className="btn btn-outline-warning"
+                      onClick={() => navigate("/dashboard/user/profile")}
+                    >
+                      Update Address{" "}
+                    </button>
+                  ) : (
+                    <button
+                      className="btn btn-outline-warning"
+                      onClick={() => navigate("/login", { state: "/cart" })}
+                    >
+                      {" "}
+                      Please Login to Checkout
+                    </button>
+                  )}
+                </div>
+              )}
+              <div className="mt-2">
+                {/* {
+                                    !clientToken || !cart?.length ? ("") : (
+                                        <>
+                                            <DropIn
+                                                options={{
+                                                    authorization: clientToken,
+                                                    paypal: {
+                                                        flow: 'vault'
+                                                    }
+                                                }}
+                                                onInstance={(instance) => setInstance(instance)}
+
+                                            />
+                                            <button className='btn btn-primary mb-2' onClick={handlePayment} disabled={loading || !instance || !auth?.user?.address}>{loading ? "Processing..." : "Make Payment"}</button>
+
+                                        </>
+
+                                    )
+                                } */}
+                {!cart?.length ? (
+                  ""
+                ) : !auth?.user ? (
+                  ""
+                ) : !auth?.user?.address ? (
+                  <span>Address is Required</span>
+                ) : loading ? (
+                  "Processing..."
+                ) : (
+                  <div className="p-3">
+                    <h6 className="mb-4">Pay With Paypal</h6>
+                    <PaypalButton
+                      amount={total}
+                      onSuccess={(details, data) => {
+                        handlePaymentSuccess(details);
+                      }}
+                      onError={(err) => alert("Payment Failed. Try again")}
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      {/* </div> */}
+    </Layout>
+  );
+};
+
+export default CartPage;
